@@ -17,25 +17,33 @@
 
 #include <time.h>
 
-#include "../core/logger.h"
-#include "display_task.h"
-#include "message_provider.h"
+#include <functional>
+#include <string>
+#include <vector>
 
-struct SpecialMessage {
-  time_t start_time;
-  int duration_seconds;
-  const std::vector<String> messages;
-};
+#include "message_provider.h"
+#include "timed_message_store.h"
 
 class TimedMessageProvider : public MessageProvider {
- public:
-  TimedMessageProvider(DisplayTask& display_task, Logger& logger);
-  FetchResult fetchData() override;
-  const std::vector<String>& getMessages() override;
+public:
+    TimedMessageProvider(TimedMessageStore& store,
+                         std::function<time_t()> time_fn = nullptr,
+                         std::function<uint32_t()> millis_fn = nullptr);
 
- private:
-  DisplayTask& display_task_;
-  Logger& logger_;
+    const ProviderMetadata& getMetadata() const override;
+    FetchResult fetchData() override;
+    std::vector<std::string> getMessages() const override;
+    uint32_t getDefaultPollIntervalMs() const override { return 1000; }
+    ProviderStatus getStatus() const override;
+    void resetState() override;
 
-  std::vector<String> current_messages_;
+private:
+    TimedMessageStore& store_;
+    std::function<time_t()> time_fn_;
+    std::function<uint32_t()> millis_fn_;
+    ProviderMetadata metadata_;
+
+    std::vector<std::string> current_messages_;
+    uint32_t current_entry_id_ = 0;
+    ProviderStatus status_;
 };

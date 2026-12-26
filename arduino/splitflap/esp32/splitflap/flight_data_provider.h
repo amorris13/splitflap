@@ -18,24 +18,45 @@
 #include <Arduino.h>
 #include <WiFi.h>
 
+#include <string>
+#include <vector>
+
 #include "../core/arduino_json.h"
 #include "../core/logger.h"
 #include "display_task.h"
+#include "flight_filter.h"
 #include "message_provider.h"
 
 class FlightDataProvider : public MessageProvider {
-    public:
-        FlightDataProvider(DisplayTask& display_task, Logger& logger);
-        FetchResult fetchData() override;
-        const std::vector<String>& getMessages() override;
+public:
+    FlightDataProvider(DisplayTask& display_task, Logger& logger);
+    ~FlightDataProvider();
 
-    private:
-        FetchResult handleData(DynamicJsonDocument json);
-        void setMessages(String callsign);
+    const ProviderMetadata& getMetadata() const override;
+    FetchResult fetchData() override;
+    std::vector<std::string> getMessages() const override;
+    bool isNetworkBound() const override { return true; }
 
-        DisplayTask& display_task_;
-        Logger& logger_;
+    void serializeConfig(JsonObject out) const override;
+    bool applyConfig(JsonObjectConst in, std::string& error_out) override;
 
-        std::vector<String> messages_;
-        String current_callsign;
+    ProviderStatus getStatus() const override;
+    void resetState() override;
+    void resetConfigToDefaults() override;
+
+private:
+    FetchResult handleData(const DynamicJsonDocument& json, const FlightConfig& cfg);
+    std::vector<std::string> fetchRouteMessages(const std::string& callsign,
+                                                const std::string& route_api_url,
+                                                std::string& route_error_out);
+
+    DisplayTask& display_task_;
+    Logger& logger_;
+    ProviderMetadata metadata_;
+    SemaphoreHandle_t mutex_;
+
+    FlightConfig config_;
+    std::vector<std::string> messages_;
+    std::string current_callsign_;
+    ProviderStatus status_;
 };

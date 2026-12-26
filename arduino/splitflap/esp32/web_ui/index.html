@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Splitflap Control</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111318'/%3E%3Crect x='3' y='3' width='26' height='12' rx='2' fill='%23252b36'/%3E%3Crect x='3' y='17' width='26' height='12' rx='2' fill='%23181c24'/%3E%3Ctext x='16' y='23' text-anchor='middle' font-family='monospace' font-size='20' font-weight='700' fill='%23f5a623'%3ES%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#0e1014;--card:#171b22;--card2:#1e232d;--border:#2b3240;--text:#eef1f6;--muted:#8f9bb0;--amber:#f5a623;--amber-dim:#5c3f0e;--green:#22c55e;--red:#ef4444;--blue:#38bdf8;--tile:#0a0b0e;--tile-text:#f8fafc;--radius:10px;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.wrap{max-width:960px;margin:0 auto;padding:14px 14px 48px}
+header.hero{background:linear-gradient(180deg,#1a1f29 0%,#13171f 100%);border:1px solid var(--border);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 8px 28px rgba(0,0,0,.35)}
+.hero-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.brand{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0}
+.brand h1{margin:0;font-size:17px;letter-spacing:.08em;text-transform:uppercase;font-weight:700}
+.conn-dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none;transition:background .2s}
+.conn-dot.ok{background:var(--green);box-shadow:0 0 8px rgba(34,197,94,.6)}
+.conn-dot.err{background:var(--red);box-shadow:0 0 8px rgba(239,68,68,.6)}
+.hero-actions{display:flex;gap:8px;flex-wrap:wrap}
+.board-wrap{display:flex;justify-content:center;padding:10px 6px;background:#08090c;border:1px solid #232833;border-radius:10px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.flap-row{display:flex;gap:6px;align-items:center}
+.flap-col{display:flex;flex-direction:column;align-items:center;gap:5px}
+.flap{position:relative;width:46px;height:66px;border-radius:6px;background:linear-gradient(180deg,#1c2028 0%,#12151b 49%,#0a0c10 51%,#151820 100%);border:1px solid #2c3240;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:36px;font-weight:700;color:var(--tile-text);text-transform:uppercase;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 8px rgba(0,0,0,.5);user-select:none}
+.flap::after{content:"";position:absolute;left:0;right:0;top:50%;height:2px;background:#040507;transform:translateY(-1px);box-shadow:0 1px 0 rgba(255,255,255,.07)}
+.flap.sm{width:28px;height:40px;font-size:21px;border-radius:4px}
+.flap.moving{color:var(--amber);animation:pulse .6s infinite alternate}
+.flap.err{border-color:var(--red);color:var(--red)}
+@keyframes pulse{from{opacity:.55}to{opacity:1}}
+.mod-dot{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.mod-dot.moving{background:var(--amber)}
+.mod-dot.bad{background:var(--red)}
+.hero-meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:12px;color:var(--muted)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:99px;background:var(--card2);border:1px solid var(--border);font-size:11.5px;color:var(--text);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pill.amber{border-color:var(--amber);color:var(--amber);background:rgba(245,166,35,.1)}
+.pill.blue{border-color:#0ea5e9;color:var(--blue);background:rgba(56,189,248,.1)}
+.pill.green{border-color:var(--green);color:var(--green);background:rgba(34,197,94,.1)}
+.pill.red{border-color:var(--red);color:var(--red);background:rgba(239,68,68,.1)}
+.pill.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:14px}
+.card-title{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.manual-grid{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start}
+.manual-grid > *{min-width:0}
+textarea,input[type=text],input[type=number],input[type=datetime-local],select{width:100%;min-width:0;background:#0e1116;border:1px solid var(--border);border-radius:7px;color:var(--text);padding:8px 10px;font-family:inherit;font-size:13px;outline:none;transition:border-color .15s}
+textarea:focus,input:focus,select:focus{border-color:var(--amber)}
+textarea{font-family:var(--mono);resize:vertical;min-height:58px}
+.preview-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;align-items:center}
+.warn-text{color:var(--red);font-size:12px;margin-top:5px}
+.hint-text{color:var(--muted);font-size:11.5px;margin-top:3px;overflow-wrap:anywhere}
+.manual-controls{display:flex;flex-direction:column;gap:8px;min-width:190px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--border);background:var(--card2);color:var(--text);padding:7px 12px;border-radius:7px;font-size:12.5px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s;white-space:nowrap;touch-action:manipulation}
+.btn:hover:not(:disabled){border-color:#4b566b;background:#262d3a}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.primary{background:var(--amber);color:#111;border-color:var(--amber)}
+.btn.primary:hover:not(:disabled){background:#f8b745}
+.btn.danger{border-color:rgba(239,68,68,.5);color:#fca5a5;background:rgba(239,68,68,.08)}
+.btn.danger:hover:not(:disabled){background:rgba(239,68,68,.18)}
+.btn.sm{padding:4px 8px;font-size:11.5px}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:14px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tab{background:none;border:none;color:var(--muted);padding:10px 14px;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;touch-action:manipulation}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--amber);border-bottom-color:var(--amber)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+.tier-hdr{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px;margin:14px 0 8px}
+.tier-hdr h3{margin:0;font-size:12.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--text)}
+.tier-hdr span{font-size:12px;color:var(--muted)}
+.prov-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:10px}
+.prov-card.is-active{border-color:var(--amber);box-shadow:0 0 0 1px rgba(245,166,35,.2)}
+.prov-card.disabled{opacity:.68}
+.prov-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.prov-info{flex:1;min-width:200px}
+.prov-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:700;font-size:14px}
+.prov-desc{font-size:12px;color:var(--muted);margin-top:2px}
+.prov-status{font-size:12px;color:var(--muted);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}
+.prov-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.switch{position:relative;display:inline-block;width:38px;height:22px;flex:none;touch-action:manipulation}
+.switch input{opacity:0;width:0;height:0}
+.slider{position:absolute;inset:0;cursor:pointer;background:#303745;border-radius:99px;transition:.2s}
+.slider::before{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s}
+.switch input:checked+.slider{background:var(--green)}
+.switch input:checked+.slider::before{transform:translateX(16px)}
+.settings-drawer{margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:none}
+.settings-drawer.open{display:block}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.form-grid > *{min-width:0}
+@media(min-width:560px){.field.wide{grid-column:span 2}}
+.field{min-width:0}
+.field label{display:block;font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:4px}
+.field.inline{display:flex;align-items:center;gap:8px;padding-top:18px}
+.field.inline label{margin:0;color:var(--text)}
+.field.inline input[type=checkbox]{width:17px;height:17px;accent-color:var(--amber);flex:none}
+.filter-bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sched-item{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--card2);margin-bottom:8px;flex-wrap:wrap}
+.sched-item > *{min-width:0}
+.sched-item.disabled{opacity:.6}
+.sched-chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px}
+.chip{font-family:var(--mono);font-size:11.5px;padding:2px 7px;background:#0a0c10;border:1px solid #2e3545;border-radius:4px;color:var(--amber);text-transform:uppercase}
+.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:12px}
+.kv{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;min-width:0}
+.kv .k{font-size:11px;color:var(--muted);text-transform:uppercase}
+.kv .v{font-size:13.5px;font-weight:700;font-family:var(--mono);margin-top:2px;overflow-wrap:anywhere}
+.toast-box{position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));right:16px;display:flex;flex-direction:column;gap:8px;z-index:999}
+.toast{background:#1d232e;border:1px solid var(--border);border-left:4px solid var(--green);color:var(--text);padding:10px 14px;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);font-size:13px;max-width:320px}
+.toast.err{border-left-color:var(--red)}
+.empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--border);border-radius:8px;font-size:12.5px}
+.progress{height:6px;background:#0c0f14;border-radius:99px;overflow:hidden;margin-top:8px;display:none}
+.progress > div{height:100%;background:var(--amber);width:0%;transition:width .2s}
+@media(max-width:640px){
+  .wrap{padding:10px 10px calc(64px + env(safe-area-inset-bottom))}
+  header.hero{padding:12px}
+  .hero-actions{width:100%}
+  .hero-actions .btn{flex:1}
+  .manual-grid{grid-template-columns:1fr}
+  .manual-controls{min-width:0;width:100%}
+  .flap{width:40px;height:58px;font-size:30px}
+  textarea,input[type=text],input[type=number],input[type=datetime-local],select{font-size:16px;padding:10px 11px}
+  .btn{min-height:40px;padding:9px 14px}
+  .btn.sm{min-height:36px;padding:7px 11px;font-size:12.5px}
+  .tab{padding:12px 14px;min-height:44px}
+  .switch{width:46px;height:28px}
+  .slider::before{width:22px;height:22px}
+  .switch input:checked+.slider::before{transform:translateX(18px)}
+  .field.inline{padding-top:4px;min-height:36px}
+  .field.inline input[type=checkbox]{width:22px;height:22px}
+  .prov-info{min-width:0;width:100%}
+  .prov-actions{width:100%;justify-content:space-between;gap:8px}
+  .toast-box{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom))}
+  .toast{max-width:none;width:100%}
+}
+@media(max-width:370px){
+  .flap-row{gap:4px}
+  .flap{width:36px;height:52px;font-size:27px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-top">
+      <div class="brand">
+        <span id="connDot" class="conn-dot"></span>
+        <h1>Splitflap Control</h1>
+        <span id="activeBadge" class="pill muted">Connecting...</span>
+      </div>
+      <div class="hero-actions">
+        <button class="btn sm" id="btnRefresh">Refresh Now</button>
+        <button class="btn sm danger" id="btnRehome">Re-Home</button>
+      </div>
+    </div>
+    <div class="board-wrap">
+      <div id="liveBoard" class="flap-row"></div>
+    </div>
+    <div class="hero-meta">
+      <div class="pills">
+        <span id="msgCounter" class="pill muted">Idle</span>
+        <span id="localTimePill" class="pill muted">--:--:--</span>
+      </div>
+      <div class="pills">
+        <span id="hostPill" class="pill muted">splitflap.local</span>
+        <span id="netPill" class="pill muted">--</span>
+        <span id="heapPill" class="pill muted">Heap --</span>
+      </div>
+    </div>
+  </header>
+
+  <section class="card">
+    <div class="card-title">
+      <span>Manual Override</span>
+      <span id="manualStatusPill" class="pill muted">Inactive</span>
+    </div>
+    <div class="manual-grid">
+      <div>
+        <textarea id="manualInput" placeholder="One message per line (cycles if multiple lines)"></textarea>
+        <div id="manualWarn" class="warn-text" style="display:none"></div>
+        <div id="manualPreview" class="preview-row"></div>
+      </div>
+      <div class="manual-controls">
+        <select id="manualDuration">
+          <option value="0">Until cleared</option>
+          <option value="300">5 minutes</option>
+          <option value="900">15 minutes</option>
+          <option value="3600">1 hour</option>
+          <option value="custom">Custom seconds...</option>
+        </select>
+        <input id="manualCustomDur" type="number" min="1" max="2592000" value="60" style="display:none" placeholder="Seconds">
+        <div class="btn-row">
+          <button class="btn primary" id="btnManualSend" style="flex:1">Display Now</button>
+          <button class="btn danger" id="btnManualClear">Clear</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="sources">Data Sources</button>
+    <button class="tab" data-tab="scheduled">Scheduled Messages</button>
+    <button class="tab" data-tab="system">Display &amp; System</button>
+  </nav>
+
+  <div id="tab-sources" class="tab-panel active">
+    <div class="tier-hdr">
+      <h3>Priority Interrupts</h3>
+      <span>First active source in order wins immediately</span>
+    </div>
+    <div id="interruptList"></div>
+
+    <div class="tier-hdr" style="margin-top:20px">
+      <h3>Normal Rotation</h3>
+      <span>Cycles evenly when no interrupt is active</span>
+    </div>
+    <div id="rotationList"></div>
+  </div>
+
+  <div id="tab-scheduled" class="tab-panel">
+    <section class="card">
+      <div class="card-title">
+        <span id="schedFormTitle">Add Scheduled Message</span>
+        <button class="btn sm" id="btnToggleIO">Import / Export JSON</button>
+      </div>
+      <div id="ioDrawer" style="display:none;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border)">
+        <div class="btn-row" style="margin-bottom:8px">
+          <button class="btn sm" id="btnExportJson">Export JSON</button>
+          <button class="btn sm" id="btnImportAppend">Import (Append)</button>
+          <button class="btn sm danger" id="btnImportReplace">Import (Replace All)</button>
+        </div>
+        <textarea id="importJson" placeholder='[{"label":"Test","start_time":1798156800,"duration_seconds":120,"messages":["HI ALL"],"enabled":true}]' style="min-height:80px"></textarea>
+        <div class="hint-text">Large schedules are automatically uploaded in batches of 20 to keep ESP32 memory low.</div>
+        <div id="importProgress" class="progress"><div id="importProgressBar"></div></div>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label>Label</label>
+          <input id="schedLabel" type="text" maxlength="64" placeholder="e.g. New Year">
+        </div>
+        <div class="field">
+          <label>Start Time (local)</label>
+          <input id="schedStart" type="datetime-local">
+        </div>
+        <div class="field">
+          <label>Duration</label>
+          <div style="display:flex;gap:6px">
+            <input id="schedDurVal" type="number" min="1" value="60" style="flex:1">
+            <select id="schedDurUnit" style="width:92px">
+              <option value="1">sec</option>
+              <option value="60" selected>min</option>
+              <option value="3600">hr</option>
+            </select>
+          </div>
+        </div>
+        <div class="field inline">
+          <input id="schedEnabled" type="checkbox" checked>
+          <label for="schedEnabled">Enabled</label>
+        </div>
+      </div>
+      <div class="field" style="margin-top:10px">
+        <label>Messages (one per line)</label>
+        <textarea id="schedMessages" placeholder="HELLO&#10;WORLD"></textarea>
+        <div id="schedWarn" class="warn-text" style="display:none"></div>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn primary" id="btnSchedSave">Add Message</button>
+        <button class="btn" id="btnSchedCancel" style="display:none">Cancel Edit</button>
+      </div>
+    </section>
+
+    <div class="filter-bar">
+      <div class="btn-row" id="schedFilters">
+        <button class="btn sm primary" data-filter="all">All</button>
+        <button class="btn sm" data-filter="active">Active</button>
+        <button class="btn sm" data-filter="upcoming">Upcoming</button>
+        <button class="btn sm" data-filter="expired">Expired</button>
+      </div>
+      <button class="btn sm danger" id="btnClearExpired">Clear Expired</button>
+    </div>
+    <div id="schedList"></div>
+  </div>
+
+  <div id="tab-system" class="tab-panel">
+    <section class="card">
+      <div class="card-title">Display Settings</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Message Cycle Interval (s)</label>
+          <input id="cfgCycleS" type="number" min="2" max="3600" step="1">
+          <div class="hint-text">How long each message shows before cycling (2–3600 s)</div>
+        </div>
+        <div class="field">
+          <label>Default Poll Interval (s)</label>
+          <input id="cfgPollS" type="number" min="1" max="300" step="1">
+          <div class="hint-text">Default refresh rate for network sources (1–300 s)</div>
+        </div>
+        <div class="field">
+          <label>Stale Timeout (s)</label>
+          <input id="cfgStaleS" type="number" min="5" max="3600" step="1">
+          <div class="hint-text">Hide a failing source after this long without success</div>
+        </div>
+        <div class="field inline">
+          <input id="cfgForceRot" type="checkbox">
+          <label for="cfgForceRot">Force full flap rotation on cycle</label>
+        </div>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <div class="field">
+          <label>Timezone Preset</label>
+          <select id="cfgTzPreset">
+            <option value="AEST-10AEDT,M10.1.0,M4.1.0/3">Australia / Sydney (AEST/AEDT)</option>
+            <option value="AEST-10AEDT,M10.1.0,M4.1.0/3">Australia / Melbourne (AEST/AEDT)</option>
+            <option value="AEST-10">Australia / Brisbane (AEST)</option>
+            <option value="AWST-8">Australia / Perth (AWST)</option>
+            <option value="NZST-12NZDT,M9.5.0,M4.1.0/3">Pacific / Auckland (NZST/NZDT)</option>
+            <option value="UTC0">UTC</option>
+            <option value="PST8PDT,M3.2.0,M11.1.0">America / Los Angeles</option>
+            <option value="EST5EDT,M3.2.0,M11.1.0">America / New York</option>
+            <option value="GMT0BST,M3.5.0/1,M10.5.0">Europe / London</option>
+            <option value="custom">Custom POSIX TZ...</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>POSIX TZ String</label>
+          <input id="cfgTz" type="text" maxlength="64" placeholder="AEST-10AEDT,M10.1.0,M4.1.0/3">
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn primary" id="btnSaveDisplay">Save Display Settings</button>
+        <button class="btn danger" id="btnFactoryReset">Factory Reset Config</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">System Diagnostics</div>
+      <div id="sysKv" class="kv-grid"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mod</th><th>Char</th><th>State</th><th>Moving</th><th>Missed Home</th><th>Unexpected Home</th></tr></thead>
+          <tbody id="modTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="toasts" class="toast-box"></div>
+
+<script>
+(() => {
+  'use strict';
+  const state = {
+    status: null,
+    config: null,
+    timed: [],
+    timedFilter: 'all',
+    editingTimedId: null,
+    openSettings: {},
+    numModules: 6,
+    validFlaps: ' abcdefghijklmnopqrstuvwxyz0123456789.,\'',
+    pollTimer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function toast(msg, isErr) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (isErr ? ' err' : '');
+    el.textContent = msg;
+    $('toasts').appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  async function api(path, opts) {
+    const o = Object.assign({headers: {}}, opts || {});
+    if (o.body && typeof o.body === 'object') {
+      o.headers['Content-Type'] = 'application/json';
+      o.body = JSON.stringify(o.body);
+    }
+    const res = await fetch(path, o);
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+
+  function findInvalidChars(lines) {
+    const valid = new Set(state.validFlaps.toLowerCase().split(''));
+    const bad = new Set();
+    lines.forEach((line) => {
+      for (const ch of line) {
+        if (!valid.has(ch.toLowerCase())) bad.add(ch);
+      }
+    });
+    return Array.from(bad);
+  }
+
+  function padText(s) {
+    const n = state.numModules || 6;
+    return (s || '').slice(0, n).padEnd(n, ' ');
+  }
+
+  function renderBoard(text, modules) {
+    const chars = padText(text).split('');
+    const row = $('liveBoard');
+    row.innerHTML = chars.map((ch, i) => {
+      const m = modules && modules[i];
+      const moving = m && m.m;
+      const bad = m && m.s && m.s !== 'NORMAL' && m.s !== 'HOMING';
+      const tileCls = 'flap' + (moving ? ' moving' : '') + (bad ? ' err' : '');
+      const dotCls = 'mod-dot' + (bad ? ' bad' : (moving ? ' moving' : ''));
+      const title = m ? `Module ${i}: ${m.s}` : `Module ${i}`;
+      return `<div class="flap-col" title="${esc(title)}"><div class="${tileCls}">${esc(ch === ' ' ? '\u00a0' : ch)}</div><div class="${dotCls}"></div></div>`;
+    }).join('');
+  }
+
+  function renderManualPreview() {
+    const lines = $('manualInput').value.split('\n').map((l) => l.replace(/\r/g, '')).filter((l) => l.length > 0);
+    const bad = findInvalidChars(lines);
+    if (bad.length) {
+      $('manualWarn').style.display = 'block';
+      $('manualWarn').textContent = 'Unsupported flap character(s): ' + bad.map((c) => JSON.stringify(c)).join(', ');
+    } else {
+      $('manualWarn').style.display = 'none';
+    }
+    const prev = $('manualPreview');
+    if (!lines.length) {
+      prev.innerHTML = '';
+      return;
+    }
+    prev.innerHTML = lines.slice(0, 4).map((l) => {
+      const chars = padText(l).split('').map((c) => `<div class="flap sm">${esc(c === ' ' ? '\u00a0' : c)}</div>`).join('');
+      return `<div class="flap-row" style="gap:3px">${chars}</div>`;
+    }).join('');
+  }
+
+  function formatDuration(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec >= 86400) return `${Math.floor(sec/86400)}d ${Math.floor((sec%86400)/3600)}h`;
+    if (sec >= 3600) return `${Math.floor(sec/3600)}h ${Math.floor((sec%3600)/60)}m`;
+    if (sec >= 60) return `${Math.floor(sec/60)}m ${sec%60}s`;
+    return `${sec}s`;
+  }
+
+  function renderStatus() {
+    const s = state.status;
+    if (!s) return;
+    if (s.num_modules) state.numModules = s.num_modules;
+    if (s.valid_flaps) state.validFlaps = s.valid_flaps;
+
+    $('connDot').className = 'conn-dot ok';
+    const sched = s.scheduler || {};
+    renderBoard(s.current_text || sched.current_message || '', s.modules || []);
+
+    const ab = $('activeBadge');
+    if (sched.is_blank || !sched.active_provider_id) {
+      ab.className = 'pill muted';
+      ab.textContent = 'Idle (Blank)';
+    } else {
+      const isInt = sched.active_tier === 'interrupt';
+      ab.className = 'pill ' + (isInt ? 'amber' : 'blue');
+      ab.textContent = `${isInt ? 'Interrupt' : 'Rotation'}: ${sched.active_provider_name}`;
+    }
+
+    const mc = $('msgCounter');
+    if (sched.total_messages > 1) {
+      mc.textContent = `Message ${(sched.current_message_index || 0) + 1} / ${sched.total_messages}`;
+    } else if (sched.total_messages === 1) {
+      mc.textContent = '1 message';
+    } else {
+      mc.textContent = 'No active message';
+    }
+
+    $('localTimePill').textContent = s.time_synced ? (s.local_time || 'Synced') : 'NTP syncing...';
+    $('hostPill').textContent = `${s.hostname || 'splitflap'}.local`;
+    $('netPill').textContent = `${s.ip || '--'} (${s.rssi != null ? s.rssi + ' dBm' : '--'})`;
+    $('heapPill').textContent = `Heap ${s.free_heap != null ? Math.round(s.free_heap / 1024) + ' KB' : '--'}`;
+
+    const man = s.manual || {};
+    const mp = $('manualStatusPill');
+    if (man.active) {
+      mp.className = 'pill amber';
+      mp.textContent = man.duration_seconds > 0 ? `Active (${formatDuration(man.remaining_seconds)} left)` : 'Active (until cleared)';
+    } else {
+      mp.className = 'pill muted';
+      mp.textContent = 'Inactive';
+    }
+
+    // Diagnostics
+    $('sysKv').innerHTML = [
+      ['Hostname', `${s.hostname || 'splitflap'}.local`],
+      ['IP Address', s.ip || '--'],
+      ['Wi-Fi', s.ssid || '--'],
+      ['RSSI', s.rssi != null ? s.rssi + ' dBm' : '--'],
+      ['Uptime', formatDuration(s.uptime_seconds || 0)],
+      ['Free Heap', s.free_heap != null ? `${Math.round(s.free_heap/1024)} KB (min ${Math.round((s.min_free_heap||0)/1024)} KB)` : '--'],
+      ['SPIFFS', s.spiffs_mounted ? 'Mounted' : 'Unavailable'],
+      ['NTP Sync', s.time_synced ? 'Synced' : 'Pending'],
+    ].map(([k,v]) => `<div class="kv"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div></div>`).join('');
+
+    $('modTableBody').innerHTML = (s.modules || []).map((m) => `
+      <tr>
+        <td>#${m.i}</td>
+        <td style="font-family:var(--mono);font-weight:700">${esc(m.c === ' ' ? '(sp)' : m.c.toUpperCase())}</td>
+        <td>${esc(m.s)}</td>
+        <td>${m.m ? 'Yes' : 'No'}</td>
+        <td>${m.mh || 0}</td>
+        <td>${m.uh || 0}</td>
+      </tr>`).join('');
+
+    updateProviderStatusBadges();
+  }
+
+  function statusById(id) {
+    if (!state.status || !state.status.providers) return null;
+    return state.status.providers.find((p) => p.id === id) || null;
+  }
+
+  function badgeHtml(rt) {
+    if (!rt) return '<span class="pill muted">Unknown</span>';
+    if (!rt.enabled) return '<span class="pill muted">Disabled</span>';
+    if (rt.stale) return '<span class="pill red">Stale</span>';
+    if (!rt.healthy) return `<span class="pill red">Error</span>`;
+    if (rt.active) return `<span class="pill ${rt.tier === 'interrupt' ? 'amber' : 'blue'}">Active</span>`;
+    return '<span class="pill green">Ready</span>';
+  }
+
+  function updateProviderStatusBadges() {
+    if (!state.config || !state.config.providers) return;
+    state.config.providers.forEach((p) => {
+      const rt = statusById(p.id);
+      const b = document.querySelector(`[data-pbadge="${p.id}"]`);
+      const sum = document.querySelector(`[data-psummary="${p.id}"]`);
+      const card = document.querySelector(`[data-pcard="${p.id}"]`);
+      if (b) b.innerHTML = badgeHtml(rt);
+      if (sum) {
+        const err = rt && rt.last_error ? ` · ${rt.last_error}` : '';
+        sum.textContent = (rt && rt.summary ? rt.summary : 'Idle') + err;
+      }
+      if (card) card.classList.toggle('is-active', !!(rt && rt.active));
+    });
+  }
+
+  function buildSchemaField(pid, field, val) {
+    const id = `pf_${pid}_${field.key}`;
+    const unit = field.unit ? ` (${field.unit})` : '';
+    const hint = field.hint ? `<div class="hint-text">${esc(field.hint)}</div>` : '';
+    if (field.type === 'boolean') {
+      return `<div class="field inline"><input id="${id}" data-key="${esc(field.key)}" data-type="boolean" type="checkbox" ${val ? 'checked' : ''}><label for="${id}">${esc(field.label)}</label></div>`;
+    }
+    if (field.type === 'number' || field.type === 'integer') {
+      const step = field.type === 'integer' ? '1' : 'any';
+      const minA = field.min != null ? `min="${field.min}"` : '';
+      const maxA = field.max != null ? `max="${field.max}"` : '';
+      return `<div class="field"><label for="${id}">${esc(field.label)}${esc(unit)}</label><input id="${id}" data-key="${esc(field.key)}" data-type="${field.type}" type="number" step="${step}" ${minA} ${maxA} value="${esc(val)}">${hint}</div>`;
+    }
+    return `<div class="field wide"><label for="${id}">${esc(field.label)}${esc(unit)}</label><input id="${id}" data-key="${esc(field.key)}" data-type="string" type="text" value="${esc(val)}">${hint}</div>`;
+  }
+
+  function renderProviders() {
+    if (!state.config || !state.config.providers) return;
+    const all = state.config.providers;
+    const interrupts = all.filter((p) => p.tier === 'interrupt');
+    const rotations = all.filter((p) => p.tier === 'rotation');
+
+    const renderGroup = (list, tier) => {
+      if (!list.length) {
+        return `<div class="empty">No sources in ${tier === 'interrupt' ? 'Priority Interrupts' : 'Normal Rotation'}. Move one here using its tier button.</div>`;
+      }
+      return list.map((p, idx) => {
+        const rt = statusById(p.id);
+        const open = !!state.openSettings[p.id];
+        const hasSchema = (p.schema && p.schema.length > 0);
+        const pollSec = p.poll_interval_ms ? Math.round(p.poll_interval_ms / 1000) : 0;
+        const fieldsHtml = (p.schema || []).map((f) => buildSchemaField(p.id, f, p.settings ? p.settings[f.key] : '')).join('');
+        const moveTierLabel = tier === 'interrupt' ? '→ Rotation' : '→ Interrupt';
+        return `
+        <div class="prov-card ${p.enabled ? '' : 'disabled'} ${rt && rt.active ? 'is-active' : ''}" data-pcard="${esc(p.id)}">
+          <div class="prov-top">
+            <div class="prov-info">
+              <div class="prov-name">
+                <span>${esc(p.name)}</span>
+                <span data-pbadge="${esc(p.id)}">${badgeHtml(rt)}</span>
+              </div>
+              <div class="prov-desc">${esc(p.description || '')}</div>
+              <div class="prov-status">
+                <span data-psummary="${esc(p.id)}">${esc(rt && rt.summary ? rt.summary : 'Idle')}${rt && rt.last_error ? ' · ' + esc(rt.last_error) : ''}</span>
+              </div>
+            </div>
+            <div class="prov-actions">
+              <button class="btn sm" data-act="up" data-id="${esc(p.id)}" ${idx === 0 ? 'disabled' : ''} title="Move higher priority">▲</button>
+              <button class="btn sm" data-act="down" data-id="${esc(p.id)}" ${idx === list.length - 1 ? 'disabled' : ''} title="Move lower priority">▼</button>
+              <button class="btn sm" data-act="tier" data-id="${esc(p.id)}">${moveTierLabel}</button>
+              <button class="btn sm" data-act="settings" data-id="${esc(p.id)}">${open ? 'Hide' : 'Settings'}</button>
+              <label class="switch" title="Enable/Disable">
+                <input type="checkbox" data-act="toggle" data-id="${esc(p.id)}" ${p.enabled ? 'checked' : ''}>
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+          <div class="settings-drawer ${open ? 'open' : ''}" id="drawer_${esc(p.id)}">
+            <div class="form-grid">
+              ${fieldsHtml}
+              <div class="field">
+                <label for="poll_${esc(p.id)}">Poll Interval Override (s)</label>
+                <input id="poll_${esc(p.id)}" type="number" min="0" max="3600" step="1" value="${pollSec}">
+                <div class="hint-text">0 uses default (${p.default_poll_interval_ms ? Math.round(p.default_poll_interval_ms/1000)+'s local' : 'global setting'})</div>
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top:10px">
+              <button class="btn primary sm" data-act="save-settings" data-id="${esc(p.id)}" data-has-schema="${hasSchema ? '1' : '0'}">Save Settings</button>
+              ${p.custom_ui === 'timed' ? '<button class="btn sm" data-act="goto-timed">Manage Schedules →</button>' : ''}
+            </div>
+          </div>
+        </div>`;
+      }).join('');
+    };
+
+    $('interruptList').innerHTML = renderGroup(interrupts, 'interrupt');
+    $('rotationList').innerHTML = renderGroup(rotations, 'rotation');
+  }
+
+  async function persistProviderOrder(list) {
+    const payload = list.map((p) => ({
+      id: p.id,
+      enabled: !!p.enabled,
+      tier: p.tier,
+      poll_interval_ms: p.poll_interval_ms || 0,
+    }));
+    await api('/api/providers', {method: 'PUT', body: {providers: payload}});
+    state.config.providers = list;
+    renderProviders();
+    await fetchStatus();
+  }
+
+  function handleProviderClick(e) {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.tagName === 'INPUT') return;
+    const act = btn.dataset.act;
+    const id = btn.dataset.id;
+    const all = state.config.providers.slice();
+    const p = all.find((x) => x.id === id);
+
+    if (act === 'goto-timed') {
+      switchTab('scheduled');
+      return;
+    }
+    if (act === 'settings') {
+      state.openSettings[id] = !state.openSettings[id];
+      renderProviders();
+      return;
+    }
+    if (!p) return;
+
+    if (act === 'up' || act === 'down') {
+      const sameTier = all.filter((x) => x.tier === p.tier);
+      const pos = sameTier.findIndex((x) => x.id === id);
+      const swapPos = act === 'up' ? pos - 1 : pos + 1;
+      if (swapPos < 0 || swapPos >= sameTier.length) return;
+      const other = sameTier[swapPos];
+      const ia = all.findIndex((x) => x.id === id);
+      const ib = all.findIndex((x) => x.id === other.id);
+      const tmp = all[ia]; all[ia] = all[ib]; all[ib] = tmp;
+      persistProviderOrder(all).then(() => toast('Order saved')).catch((err) => toast(err.message, true));
+      return;
+    }
+    if (act === 'tier') {
+      p.tier = p.tier === 'interrupt' ? 'rotation' : 'interrupt';
+      persistProviderOrder(all).then(() => toast(`Moved ${p.name} to ${p.tier}`)).catch((err) => toast(err.message, true));
+      return;
+    }
+    if (act === 'save-settings') {
+      const drawer = $('drawer_' + id);
+      const payload = {};
+      drawer.querySelectorAll('[data-key]').forEach((inp) => {
+        const k = inp.dataset.key;
+        const t = inp.dataset.type;
+        if (t === 'boolean') payload[k] = inp.checked;
+        else if (t === 'integer') payload[k] = parseInt(inp.value, 10);
+        else if (t === 'number') payload[k] = parseFloat(inp.value);
+        else payload[k] = inp.value;
+      });
+      const pollVal = parseInt($('poll_' + id).value || '0', 10);
+      const pollMs = pollVal > 0 ? pollVal * 1000 : 0;
+      const tasks = [];
+      if (Object.keys(payload).length > 0) {
+        tasks.push(api(`/api/providers/settings?id=${encodeURIComponent(id)}`, {method: 'PUT', body: payload}));
+      }
+      if (pollMs !== (p.poll_interval_ms || 0)) {
+        p.poll_interval_ms = pollMs;
+        tasks.push(api('/api/providers', {method: 'PUT', body: {providers: all.map((x) => ({id: x.id, enabled: !!x.enabled, tier: x.tier, poll_interval_ms: x.poll_interval_ms || 0}))}}));
+      }
+      Promise.all(tasks)
+        .then(async () => { await fetchConfig(); await fetchStatus(); toast(`Saved ${p.name} settings`); })
+        .catch((err) => toast(err.message, true));
+    }
+  }
+
+  function handleProviderChange(e) {
+    const inp = e.target;
+    if (!inp || inp.dataset.act !== 'toggle') return;
+    const all = state.config.providers.slice();
+    const p = all.find((x) => x.id === inp.dataset.id);
+    if (!p) return;
+    p.enabled = inp.checked;
+    persistProviderOrder(all).then(() => toast(`${p.name} ${p.enabled ? 'enabled' : 'disabled'}`)).catch((err) => {
+      p.enabled = !p.enabled;
+      renderProviders();
+      toast(err.message, true);
+    });
+  }
+
+  function renderDisplayForm() {
+    if (!state.config || !state.config.display) return;
+    const d = state.config.display;
+    $('cfgCycleS').value = Math.round((d.message_cycle_interval_ms || 15000) / 1000);
+    $('cfgPollS').value = Math.round((d.request_interval_ms || 5000) / 1000);
+    $('cfgStaleS').value = Math.round((d.stale_time_ms || 20000) / 1000);
+    $('cfgForceRot').checked = !!d.force_full_rotation;
+    $('cfgTz').value = d.timezone || 'AEST-10AEDT,M10.1.0,M4.1.0/3';
+    const opts = Array.from($('cfgTzPreset').options).map((o) => o.value);
+    $('cfgTzPreset').value = opts.includes($('cfgTz').value) ? $('cfgTz').value : 'custom';
+  }
+
+  function epochToLocalInput(epochSec) {
+    const d = new Date(epochSec * 1000);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function renderTimedList() {
+    const now = (state.status && state.status.time_synced && state.status.epoch_seconds)
+      ? state.status.epoch_seconds
+      : Math.floor(Date.now() / 1000);
+
+    const items = state.timed.filter((m) => {
+      const end = m.start_time + m.duration_seconds;
+      const st = (now >= m.start_time && now < end) ? 'active' : (now < m.start_time ? 'upcoming' : 'expired');
+      return state.timedFilter === 'all' || state.timedFilter === st;
+    });
+
+    if (!items.length) {
+      $('schedList').innerHTML = `<div class="empty">No scheduled messages match this filter.</div>`;
+      return;
+    }
+
+    $('schedList').innerHTML = items.map((m) => {
+      const end = m.start_time + m.duration_seconds;
+      let pill = '<span class="pill muted">Expired</span>';
+      if (!m.enabled) pill = '<span class="pill muted">Disabled</span>';
+      else if (now >= m.start_time && now < end) pill = '<span class="pill amber">Active</span>';
+      else if (now < m.start_time) pill = '<span class="pill blue">Upcoming</span>';
+      const dt = new Date(m.start_time * 1000).toLocaleString();
+      const chips = (m.messages || []).map((t) => `<span class="chip">${esc(t)}</span>`).join('');
+      return `
+      <div class="sched-item ${m.enabled ? '' : 'disabled'}">
+        <div style="flex:1;min-width:200px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>${esc(m.label || '(Untitled)')}</strong>${pill}
+          </div>
+          <div class="hint-text">${esc(dt)} · for ${formatDuration(m.duration_seconds)}</div>
+          <div class="sched-chips">${chips}</div>
+        </div>
+        <div class="btn-row">
+          <button class="btn sm" data-sact="edit" data-sid="${m.id}">Edit</button>
+          <button class="btn sm danger" data-sact="del" data-sid="${m.id}">Delete</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function resetSchedForm() {
+    state.editingTimedId = null;
+    $('schedFormTitle').textContent = 'Add Scheduled Message';
+    $('btnSchedSave').textContent = 'Add Message';
+    $('btnSchedCancel').style.display = 'none';
+    $('schedLabel').value = '';
+    $('schedStart').value = epochToLocalInput(Math.floor(Date.now() / 1000) + 120);
+    $('schedDurVal').value = '5';
+    $('schedDurUnit').value = '60';
+    $('schedMessages').value = '';
+    $('schedEnabled').checked = true;
+    $('schedWarn').style.display = 'none';
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+    document.querySelectorAll('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
+    if (name === 'scheduled') fetchTimed();
+  }
+
+  async function fetchStatus() {
+    try {
+      state.status = await api('/api/status');
+      renderStatus();
+    } catch (_) {
+      $('connDot').className = 'conn-dot err';
+    }
+  }
+
+  async function fetchConfig() {
+    state.config = await api('/api/config');
+    renderProviders();
+    renderDisplayForm();
+  }
+
+  async function fetchTimed() {
+    try {
+      const data = await api('/api/timed-messages');
+      state.timed = data.messages || [];
+      renderTimedList();
+    } catch (err) {
+      toast('Failed to load scheduled messages: ' + err.message, true);
+    }
+  }
+
+  async function runChunkedImport(replace) {
+    let parsed;
+    try {
+      parsed = JSON.parse($('importJson').value);
+      if (!Array.isArray(parsed)) throw new Error('Expected a JSON array');
+    } catch (err) {
+      toast('Invalid JSON: ' + err.message, true);
+      return;
+    }
+    const CHUNK = 20;
+    const prog = $('importProgress');
+    const bar = $('importProgressBar');
+    prog.style.display = 'block';
+    bar.style.width = '0%';
+    let total = 0;
+    try {
+      for (let i = 0; i < parsed.length || (i === 0 && replace); i += CHUNK) {
+        const batch = parsed.slice(i, i + CHUNK);
+        const res = await api('/api/timed-messages/import', {
+          method: 'POST',
+          body: {replace: replace && i === 0, messages: batch},
+        });
+        total += res.imported || 0;
+        const pct = parsed.length ? Math.min(100, Math.round(((i + batch.length) / parsed.length) * 100)) : 100;
+        bar.style.width = pct + '%';
+        if (parsed.length === 0) break;
+      }
+      toast(`Imported ${total} scheduled message(s)`);
+      await fetchTimed();
+      await fetchStatus();
+    } catch (err) {
+      toast('Import failed: ' + err.message, true);
+    } finally {
+      setTimeout(() => { prog.style.display = 'none'; }, 1000);
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
+    $('interruptList').addEventListener('click', handleProviderClick);
+    $('rotationList').addEventListener('click', handleProviderClick);
+    $('interruptList').addEventListener('change', handleProviderChange);
+    $('rotationList').addEventListener('change', handleProviderChange);
+
+    $('manualInput').addEventListener('input', renderManualPreview);
+    $('manualDuration').addEventListener('change', () => {
+      $('manualCustomDur').style.display = $('manualDuration').value === 'custom' ? 'block' : 'none';
+    });
+    $('btnManualSend').addEventListener('click', async () => {
+      const msgs = $('manualInput').value.split('\n').map((l) => l.replace(/\r/g, '')).filter((l) => l.length > 0);
+      if (!msgs.length) { toast('Enter at least one message', true); return; }
+      const dv = $('manualDuration').value;
+      const dur = dv === 'custom' ? parseInt($('manualCustomDur').value || '0', 10) : parseInt(dv, 10);
+      try {
+        await api('/api/manual', {method: 'POST', body: {messages: msgs, duration_seconds: dur}});
+        toast('Manual override active');
+        await fetchStatus();
+      } catch (err) { toast(err.message, true); }
+    });
+    $('btnManualClear').addEventListener('click', async () => {
+      try {
+        await api('/api/manual', {method: 'DELETE'});
+        toast('Manual override cleared');
+        await fetchStatus();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    $('btnRefresh').addEventListener('click', async () => {
+      try { await api('/api/hardware/refresh', {method: 'POST'}); toast('Refresh triggered'); setTimeout(fetchStatus, 350); }
+      catch (err) { toast(err.message, true); }
+    });
+    $('btnRehome').addEventListener('click', async () => {
+      if (!confirm('Re-home all splitflap modules?')) return;
+      try { await api('/api/hardware/reset', {method: 'POST'}); toast('Re-homing modules...'); setTimeout(fetchStatus, 500); }
+      catch (err) { toast(err.message, true); }
+    });
+
+    $('cfgTzPreset').addEventListener('change', () => {
+      if ($('cfgTzPreset').value !== 'custom') $('cfgTz').value = $('cfgTzPreset').value;
+    });
+    $('btnSaveDisplay').addEventListener('click', async () => {
+      const body = {
+        message_cycle_interval_ms: Math.round(parseFloat($('cfgCycleS').value) * 1000),
+        request_interval_ms: Math.round(parseFloat($('cfgPollS').value) * 1000),
+        stale_time_ms: Math.round(parseFloat($('cfgStaleS').value) * 1000),
+        force_full_rotation: $('cfgForceRot').checked,
+        timezone: $('cfgTz').value.trim(),
+      };
+      try {
+        await api('/api/config/display', {method: 'PUT', body});
+        await fetchConfig();
+        await fetchStatus();
+        toast('Display settings saved');
+      } catch (err) { toast(err.message, true); }
+    });
+    $('btnFactoryReset').addEventListener('click', async () => {
+      if (!confirm('Reset all display settings and data source configs to defaults? (Scheduled messages are kept.)')) return;
+      try {
+        await api('/api/config/reset', {method: 'POST'});
+        await fetchConfig();
+        await fetchStatus();
+        toast('Configuration reset to defaults');
+      } catch (err) { toast(err.message, true); }
+    });
+
+    // Scheduled Messages
+    $('btnToggleIO').addEventListener('click', () => {
+      const el = $('ioDrawer');
+      el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    });
+    $('btnExportJson').addEventListener('click', () => {
+      const data = JSON.stringify(state.timed.map(({label, start_time, duration_seconds, messages, enabled}) =>
+        ({label, start_time, duration_seconds, messages, enabled})), null, 2);
+      $('importJson').value = data;
+      const blob = new Blob([data], {type: 'application/json'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'splitflap-schedules.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    $('btnImportAppend').addEventListener('click', () => runChunkedImport(false));
+    $('btnImportReplace').addEventListener('click', () => {
+      if (confirm('Replace ALL existing scheduled messages with this JSON?')) runChunkedImport(true);
+    });
+    $('schedMessages').addEventListener('input', () => {
+      const lines = $('schedMessages').value.split('\n').map((l) => l.replace(/\r/g, '')).filter((l) => l.length > 0);
+      const bad = findInvalidChars(lines);
+      if (bad.length) {
+        $('schedWarn').style.display = 'block';
+        $('schedWarn').textContent = 'Unsupported flap character(s): ' + bad.map((c) => JSON.stringify(c)).join(', ');
+      } else {
+        $('schedWarn').style.display = 'none';
+      }
+    });
+    $('btnSchedSave').addEventListener('click', async () => {
+      const startVal = $('schedStart').value;
+      if (!startVal) { toast('Pick a start time', true); return; }
+      const startEpoch = Math.floor(new Date(startVal).getTime() / 1000);
+      const dur = Math.round(parseFloat($('schedDurVal').value || '0') * parseInt($('schedDurUnit').value, 10));
+      const msgs = $('schedMessages').value.split('\n').map((l) => l.replace(/\r/g, '')).filter((l) => l.length > 0);
+      const body = {
+        label: $('schedLabel').value.trim(),
+        start_time: startEpoch,
+        duration_seconds: dur,
+        messages: msgs,
+        enabled: $('schedEnabled').checked,
+      };
+      try {
+        if (state.editingTimedId != null) {
+          body.id = state.editingTimedId;
+          await api('/api/timed-messages', {method: 'PUT', body});
+          toast('Scheduled message updated');
+        } else {
+          await api('/api/timed-messages', {method: 'POST', body});
+          toast('Scheduled message added');
+        }
+        resetSchedForm();
+        await fetchTimed();
+        await fetchStatus();
+      } catch (err) { toast(err.message, true); }
+    });
+    $('btnSchedCancel').addEventListener('click', resetSchedForm);
+    $('schedFilters').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      state.timedFilter = btn.dataset.filter;
+      document.querySelectorAll('#schedFilters button').forEach((b) => b.classList.toggle('primary', b === btn));
+      renderTimedList();
+    });
+    $('btnClearExpired').addEventListener('click', async () => {
+      try {
+        const res = await api('/api/timed-messages?expired=true', {method: 'DELETE'});
+        toast(`Cleared ${res.removed || 0} expired message(s)`);
+        await fetchTimed();
+      } catch (err) { toast(err.message, true); }
+    });
+    $('schedList').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-sact]');
+      if (!btn) return;
+      const id = parseInt(btn.dataset.sid, 10);
+      const m = state.timed.find((x) => x.id === id);
+      if (btn.dataset.sact === 'edit' && m) {
+        state.editingTimedId = m.id;
+        $('schedFormTitle').textContent = `Edit Scheduled Message #${m.id}`;
+        $('btnSchedSave').textContent = 'Update Message';
+        $('btnSchedCancel').style.display = 'inline-flex';
+        $('schedLabel').value = m.label || '';
+        $('schedStart').value = epochToLocalInput(m.start_time);
+        if (m.duration_seconds % 3600 === 0) {
+          $('schedDurVal').value = m.duration_seconds / 3600; $('schedDurUnit').value = '3600';
+        } else if (m.duration_seconds % 60 === 0) {
+          $('schedDurVal').value = m.duration_seconds / 60; $('schedDurUnit').value = '60';
+        } else {
+          $('schedDurVal').value = m.duration_seconds; $('schedDurUnit').value = '1';
+        }
+        $('schedMessages').value = (m.messages || []).join('\n');
+        $('schedEnabled').checked = !!m.enabled;
+        window.scrollTo({top: $('tab-scheduled').offsetTop - 16, behavior: 'smooth'});
+      } else if (btn.dataset.sact === 'del') {
+        if (!confirm(`Delete "${m ? (m.label || m.messages[0]) : id}"?`)) return;
+        try {
+          await api(`/api/timed-messages?id=${id}`, {method: 'DELETE'});
+          toast('Scheduled message deleted');
+          await fetchTimed();
+        } catch (err) { toast(err.message, true); }
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; }
+      } else {
+        fetchStatus();
+        if (!state.pollTimer) state.pollTimer = setInterval(fetchStatus, 2500);
+      }
+    });
+  }
+
+  async function init() {
+    resetSchedForm();
+    bindEvents();
+    try {
+      await fetchStatus();
+      await fetchConfig();
+    } catch (err) {
+      toast('Failed to connect: ' + err.message, true);
+    }
+    state.pollTimer = setInterval(fetchStatus, 2500);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

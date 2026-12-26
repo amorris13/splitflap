@@ -15,11 +15,15 @@
 */
 #pragma once
 
-#include <vector>
-#include <Arduino.h>
+#include <stdint.h>
 
-enum class FetchResult
-{
+#include <string>
+#include <vector>
+
+#include "../core/arduino_json.h"
+#include "provider_types.h"
+
+enum class FetchResult {
     ERROR,
     NO_CHANGE,
     UPDATE,
@@ -28,6 +32,31 @@ enum class FetchResult
 class MessageProvider {
 public:
     virtual ~MessageProvider() = default;
+
+    virtual const ProviderMetadata& getMetadata() const = 0;
     virtual FetchResult fetchData() = 0;
-    virtual const std::vector<String>& getMessages() = 0;
+    virtual std::vector<std::string> getMessages() const = 0;
+
+    // Optional provider-specific default poll interval (0 = use global request_interval_ms)
+    virtual uint32_t getDefaultPollIntervalMs() const { return 0; }
+
+    // Return true for providers that perform blocking network I/O in fetchData()
+    // and manage their own internal synchronization. Local providers are fetched
+    // under the scheduler mutex to prevent concurrent mutation races.
+    virtual bool isNetworkBound() const { return false; }
+
+    // Provider-specific settings serialization & validation
+    virtual void serializeConfig(JsonObject out) const { (void)out; }
+    virtual bool applyConfig(JsonObjectConst in, std::string& error_out) {
+        (void)in;
+        (void)error_out;
+        return true;
+    }
+
+    // Runtime diagnostics for web UI status badges
+    virtual ProviderStatus getStatus() const = 0;
+
+    // Called when disabled, reset, or factory-resetting configuration
+    virtual void resetState() {}
+    virtual void resetConfigToDefaults() {}
 };
