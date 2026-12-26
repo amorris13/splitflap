@@ -48,7 +48,9 @@ MQTTTask mqttTask(splitflapTask, wifiManager, serialTask, 0);
 
 #if HTTP
 #include "http_task.h"
+#include "web_server_task.h"
 HTTPTask httpTask(splitflapTask, displayTask, wifiManager, serialTask, 0);
+WebServerTask webServerTask(splitflapTask, httpTask, wifiManager, serialTask, 0);
 #endif
 
 void setup() {
@@ -65,7 +67,9 @@ void setup() {
   #endif
 
   #if HTTP
+  httpTask.init();
   httpTask.begin();
+  webServerTask.begin();
   #endif
 
   #ifdef CHAINLINK_BASE

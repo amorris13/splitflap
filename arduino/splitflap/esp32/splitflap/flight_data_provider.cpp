@@ -13,49 +13,213 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+#if HTTP
 #include "flight_data_provider.h"
 
 #include <HTTPClient.h>
+#include <stdio.h>
 #include <time.h>
-#include <Regexp.h>
 
 #include "../core/arduino_json.h"
-#include "geo_distance.h"
+#include "../core/semaphore_guard.h"
 
-// 68 Duncan St Maroubra
-#define CURRENT_LAT -33.9429
-#define CURRENT_LNG 151.2562
-
-#define MAX_DISTANCE_KM 2.5
-#define MAX_ALT_FT 7000
-
-#define LOW_ALT_FT 1000
-#define LOW_MAX_DISTANCE_KM 1
-
-FlightDataProvider::FlightDataProvider(DisplayTask& display_task, Logger& logger) :
-    display_task_(display_task),
-    logger_(logger) {
+FlightDataProvider::FlightDataProvider(DisplayTask& display_task, Logger& logger)
+    : display_task_(display_task),
+      logger_(logger),
+      metadata_{
+          "flight",
+          "Nearby Flights",
+          "Displays nearby aircraft callsign and route from local ADS-B feed",
+          true,
+          ProviderTier::TIER_INTERRUPT,
+          "",
+          {
+              {"adsb_url", "ADS-B Feed URL", ConfigFieldType::STRING, "",
+               "Local dump1090 / tar1090 aircraft.json endpoint", false, 0, false, 0},
+              {"route_api_url", "Route Lookup URL", ConfigFieldType::STRING, "",
+               "Prefix URL appended with callsign (e.g. https://api.adsbdb.com/v0/callsign/)",
+               false, 0, false, 0},
+              {"lat", "Home Latitude", ConfigFieldType::NUMBER, "deg",
+               "Decimal latitude of the display location", true, -90.0, true, 90.0},
+              {"lng", "Home Longitude", ConfigFieldType::NUMBER, "deg",
+               "Decimal longitude of the display location", true, -180.0, true, 180.0},
+              {"max_distance_km", "Max Distance", ConfigFieldType::NUMBER, "km",
+               "Maximum horizontal radius to detect aircraft", true, 0.1, true, 500.0},
+              {"max_alt_ft", "Max Altitude", ConfigFieldType::NUMBER, "ft",
+               "Ignore aircraft flying above this geometric altitude", true, 100.0, true, 60000.0},
+              {"low_alt_ft", "Low Altitude Threshold", ConfigFieldType::NUMBER, "ft",
+               "Aircraft below this altitude must be within Low Alt Max Distance", true, 0.0, true, 60000.0},
+              {"low_max_distance_km", "Low Alt Max Distance", ConfigFieldType::NUMBER, "km",
+               "Tighter radius for low-flying aircraft", true, 0.1, true, 500.0},
+              {"prefer_commercial", "Prefer Commercial Flights", ConfigFieldType::BOOLEAN, "",
+               "Prioritize airline callsigns (e.g. QFA401) over general aviation", false, 0, false, 0},
+          },
+      },
+      mutex_(xSemaphoreCreateMutex()) {
+    assert(mutex_ != NULL);
+    status_.summary = "Not yet polled";
 }
 
-FetchResult FlightDataProvider::fetchData()
-{
-    uint32_t start = millis();
-    HTTPClient http;
+FlightDataProvider::~FlightDataProvider() {
+    if (mutex_ != NULL) {
+        vSemaphoreDelete(mutex_);
+    }
+}
 
-    // Construct the http request
-    http.begin("http://raspberrypi:8080/data/aircraft.json");
+const ProviderMetadata& FlightDataProvider::getMetadata() const {
+    return metadata_;
+}
+
+void FlightDataProvider::serializeConfig(JsonObject out) const {
+    SemaphoreGuard lock(mutex_);
+    out["adsb_url"] = config_.adsb_url.c_str();
+    out["route_api_url"] = config_.route_api_url.c_str();
+    out["lat"] = config_.lat;
+    out["lng"] = config_.lng;
+    out["max_distance_km"] = config_.max_distance_km;
+    out["max_alt_ft"] = config_.max_alt_ft;
+    out["low_alt_ft"] = config_.low_alt_ft;
+    out["low_max_distance_km"] = config_.low_max_distance_km;
+    out["prefer_commercial"] = config_.prefer_commercial;
+}
+
+static bool readBoundedDouble(JsonObjectConst in,
+                              const char* key,
+                              double min_val,
+                              double max_val,
+                              double& out,
+                              std::string& error_out) {
+    if (!in.containsKey(key)) {
+        return true;
+    }
+    if (!in[key].is<double>() && !in[key].is<float>() && !in[key].is<int>() &&
+        !in[key].is<long>()) {
+        error_out = std::string(key) + " must be a number";
+        return false;
+    }
+    double val = in[key].as<double>();
+    if (val < min_val || val > max_val) {
+        error_out = std::string(key) + " out of allowed range";
+        return false;
+    }
+    out = val;
+    return true;
+}
+
+bool FlightDataProvider::applyConfig(JsonObjectConst in, std::string& error_out) {
+    FlightConfig next;
+    {
+        SemaphoreGuard lock(mutex_);
+        next = config_;
+    }
+
+    if (in.containsKey("adsb_url")) {
+        const char* url = in["adsb_url"];
+        if (!url || url[0] == '\0') {
+            error_out = "adsb_url must be non-empty";
+            return false;
+        }
+        std::string url_str(url);
+        if (url_str.size() > 256 ||
+            (url_str.find("http://") != 0 && url_str.find("https://") != 0)) {
+            error_out = "adsb_url must start with http:// or https://";
+            return false;
+        }
+        next.adsb_url = url_str;
+    }
+
+    if (in.containsKey("route_api_url")) {
+        const char* url = in["route_api_url"];
+        if (!url) {
+            error_out = "route_api_url must be a string";
+            return false;
+        }
+        std::string url_str(url);
+        if (!url_str.empty() &&
+            (url_str.size() > 256 ||
+             (url_str.find("http://") != 0 && url_str.find("https://") != 0))) {
+            error_out = "route_api_url must be empty or start with http:// or https://";
+            return false;
+        }
+        next.route_api_url = url_str;
+    }
+
+    if (!readBoundedDouble(in, "lat", -90.0, 90.0, next.lat, error_out) ||
+        !readBoundedDouble(in, "lng", -180.0, 180.0, next.lng, error_out) ||
+        !readBoundedDouble(in, "max_distance_km", 0.1, 500.0, next.max_distance_km, error_out) ||
+        !readBoundedDouble(in, "max_alt_ft", 100.0, 60000.0, next.max_alt_ft, error_out) ||
+        !readBoundedDouble(in, "low_alt_ft", 0.0, 60000.0, next.low_alt_ft, error_out) ||
+        !readBoundedDouble(in, "low_max_distance_km", 0.1, 500.0, next.low_max_distance_km,
+                           error_out)) {
+        return false;
+    }
+
+    if (in.containsKey("prefer_commercial")) {
+        if (!in["prefer_commercial"].is<bool>()) {
+            error_out = "prefer_commercial must be a boolean";
+            return false;
+        }
+        next.prefer_commercial = in["prefer_commercial"].as<bool>();
+    }
+
+    {
+        SemaphoreGuard lock(mutex_);
+        config_ = next;
+        // Clear cached flight so new filter rules apply immediately on the next poll
+        current_callsign_.clear();
+        messages_.clear();
+        status_.active = false;
+        status_.message_count = 0;
+    }
+    return true;
+}
+
+void FlightDataProvider::resetConfigToDefaults() {
+    SemaphoreGuard lock(mutex_);
+    config_ = FlightConfig();
+}
+
+void FlightDataProvider::resetState() {
+    SemaphoreGuard lock(mutex_);
+    current_callsign_.clear();
+    messages_.clear();
+    status_.active = false;
+    status_.message_count = 0;
+}
+
+std::vector<std::string> FlightDataProvider::getMessages() const {
+    SemaphoreGuard lock(mutex_);
+    return messages_;
+}
+
+ProviderStatus FlightDataProvider::getStatus() const {
+    SemaphoreGuard lock(mutex_);
+    return status_;
+}
+
+FetchResult FlightDataProvider::fetchData() {
+    FlightConfig cfg;
+    {
+        SemaphoreGuard lock(mutex_);
+        cfg = config_;
+    }
+
+    uint32_t start = millis();
+    (void)start;
+    HTTPClient http;
+    http.setTimeout(3000);
+
+    // Perform network I/O outside mutex
+    http.begin(cfg.adsb_url.c_str());
     http.useHTTP10(true);
 
-    // Send the request as a GET
-    log_d("Sending adsb request");
+    log_d("Sending adsb request to %s", cfg.adsb_url.c_str());
     int http_code = http.GET();
-
     log_d("Finished request in %lu millis.", millis() - start);
-    if (http_code > 0)
-    {
+
+    if (http_code > 0 && http_code < 400) {
         log_d("Response code: %d Data length: %d", http_code, http.getSize());
 
-        // The filter: it contains "true" for each value we want to keep
         StaticJsonDocument<200> filter;
         filter["aircraft"][0]["hex"] = true;
         filter["aircraft"][0]["flight"] = true;
@@ -63,198 +227,204 @@ FetchResult FlightDataProvider::fetchData()
         filter["aircraft"][0]["lat"] = true;
         filter["aircraft"][0]["lon"] = true;
 
-        // Parse response
-        DynamicJsonDocument doc(2048);
-        DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+        DynamicJsonDocument doc(4096);
+        DeserializationError err =
+            deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+        http.end();
 
-        if (err)
-        {
-            http.end();
+        if (err) {
+            SemaphoreGuard lock(mutex_);
+            status_.last_fetch_millis = millis();
+            status_.healthy = false;
+            status_.last_error = std::string("ADS-B JSON parse error: ") + err.c_str();
+            status_.summary = "JSON parse error";
             log_d("Error parsing response! %s", err.c_str());
             return FetchResult::ERROR;
         }
 
-        FetchResult result = handleData(doc);
-        http.end();
-        return result;
+        return handleData(doc, cfg);
     }
-    else
-    {
-        log_d("Error on HTTP request (%d): %s", http_code, http.errorToString(http_code).c_str());
-        http.end();
-        return FetchResult::ERROR;
+
+    std::string err_msg;
+    if (http_code <= 0) {
+        err_msg = std::string("ADS-B HTTP ") + intToString(http_code) + ": " +
+                  http.errorToString(http_code).c_str();
+    } else {
+        err_msg = std::string("ADS-B HTTP status ") + intToString(http_code);
     }
+    http.end();
+
+    SemaphoreGuard lock(mutex_);
+    status_.last_fetch_millis = millis();
+    status_.healthy = false;
+    status_.last_error = err_msg;
+    status_.summary = err_msg;
+    log_d("%s", err_msg.c_str());
+    return FetchResult::ERROR;
 }
 
-static bool isCommercialPlane(String callsign)
-{
-    MatchState ms;
-    ms.Target(const_cast<char *>(callsign.c_str()));
-    return ms.Match("%a%a%a[%d+]") == REGEXP_MATCHED;
-}
+FetchResult FlightDataProvider::handleData(const DynamicJsonDocument& json,
+                                           const FlightConfig& cfg) {
+    JsonArrayConst aircrafts = json["aircraft"].as<JsonArrayConst>();
+    std::vector<AircraftSample> samples;
+    samples.reserve(aircrafts.size());
 
-static bool isBetterFlight(double current_distance, String current_callsign, double candidate_distance, String candidate_callsign)
-{
-    if (!current_callsign)
-    {
-        return true;
-    }
-    if (isCommercialPlane(current_callsign) != isCommercialPlane(candidate_callsign))
-    {
-        return isCommercialPlane(candidate_callsign) > isCommercialPlane(current_callsign);
-    }
-    return candidate_distance < current_distance;
-}
+    for (JsonObjectConst aircraft : aircrafts) {
+        AircraftSample sample;
+        const char* hex = aircraft["hex"] | "";
+        sample.hex = hex;
 
-FetchResult FlightDataProvider::handleData(DynamicJsonDocument json)
-{
-    char buf[200];
-
-    // Show the data fetch time on the LCD
-    time_t now;
-    time(&now);
-    strftime(buf, sizeof(buf), "Data: %Y-%m-%d %H:%M:%S", localtime(&now));
-    display_task_.setMessage(0, String(buf));
-
-    // Extract data from the json response. You could use ArduinoJson, but I find json11 to be much
-    // easier to use albeit not optimized for a microcontroller.
-
-    // Extract data:
-    JsonArray aircrafts = json["aircraft"].as<JsonArray>();
-
-    double nearest_dist = 10000;
-    String nearest_callsign;
-    String nearest_hex;
-
-    display_task_.setMessage(2, String("Num planes: ") + String(aircrafts.size(), 10));
-    for (JsonObject aircraft : aircrafts)
-    {
-        String hex = aircraft["hex"];
-        if (!aircraft["flight"])
-        {
-            log_d("Plane %s has no flight number.", hex.c_str());
-            continue;
+        const char* flight = aircraft["flight"];
+        if (flight && flight[0] != '\0') {
+            sample.has_flight = true;
+            sample.callsign = flight;
         }
 
-        String callsign = aircraft["flight"];
-
-        double lon = aircraft["lon"];
-        double lat = aircraft["lat"];
-        double dist = great_circle_distance(CURRENT_LAT, CURRENT_LNG, lat, lon);
-        double alt = aircraft["alt_geom"];
-
-        if (dist > MAX_DISTANCE_KM)
-        {
-            log_d("Plane %s too far away %fkm.", callsign.c_str(), dist);
-            continue;
+        if (aircraft.containsKey("lat") && aircraft.containsKey("lon")) {
+            sample.has_position = true;
+            sample.lat = aircraft["lat"].as<double>();
+            sample.lon = aircraft["lon"].as<double>();
         }
-
-        if (alt > MAX_ALT_FT)
-        {
-            log_d("Plane %s too high %fft.", callsign.c_str(), alt);
-            continue;
-        }
-
-        if (alt < LOW_ALT_FT && dist > LOW_MAX_DISTANCE_KM)
-        {
-            log_d("Plane %s flying low at %fft and too far away %fkm.", callsign.c_str(), alt, dist);
-            continue;
-        }
-
-        if (isBetterFlight(nearest_dist, nearest_callsign, dist, callsign))
-        {
-            nearest_dist = dist;
-            nearest_callsign = callsign;
-            nearest_hex = hex;
-        }
+        sample.alt_ft = aircraft["alt_geom"] | 0.0;
+        samples.push_back(sample);
     }
 
-    if (nearest_dist > MAX_DISTANCE_KM)
-    {
-        log_d("No nearby planes");
-        if (messages_.empty()) {
-            return FetchResult::NO_CHANGE;
-        } else {
-            messages_.clear();
-            return FetchResult::UPDATE;
-        }
+    SelectedFlight best = selectBestFlight(samples, cfg);
+    size_t total_tracked = aircrafts.size();
+    uint32_t now_ms = millis();
+
+    if (!best.found) {
+        char sum_buf[64];
+        snprintf(sum_buf, sizeof(sum_buf), "No nearby planes (%u tracked)",
+                 static_cast<unsigned>(total_tracked));
+
+        SemaphoreGuard lock(mutex_);
+        status_.last_fetch_millis = now_ms;
+        status_.last_success_millis = now_ms;
+        status_.healthy = true;
+        status_.last_error.clear();
+        status_.active = false;
+        status_.message_count = 0;
+        status_.summary = sum_buf;
+
+        bool had_messages = !messages_.empty();
+        // Always clear current_callsign_ so a returning plane with the same callsign is detected
+        current_callsign_.clear();
+        messages_.clear();
+        return had_messages ? FetchResult::UPDATE : FetchResult::NO_CHANGE;
     }
 
-    log_d("Nearest plane %s %s at %f", nearest_hex.c_str(), nearest_callsign.c_str(), nearest_dist);
+    log_d("Nearest plane %s %s at %.2fkm", best.hex.c_str(), best.callsign.c_str(),
+          best.distance_km);
 
-    if (current_callsign && nearest_callsign == current_callsign)
+    bool already_showing = false;
     {
-        log_d("Plane already detected");
+        SemaphoreGuard lock(mutex_);
+        already_showing = (!current_callsign_.empty() && best.callsign == current_callsign_ &&
+                           !messages_.empty());
+    }
+
+    char sum_buf[80];
+    snprintf(sum_buf, sizeof(sum_buf), "%s (%.1fkm) - %u tracked", best.callsign.c_str(),
+             best.distance_km, static_cast<unsigned>(total_tracked));
+
+    if (already_showing) {
+        SemaphoreGuard lock(mutex_);
+        status_.last_fetch_millis = now_ms;
+        status_.last_success_millis = now_ms;
+        status_.healthy = true;
+        status_.last_error.clear();
+        status_.active = true;
+        status_.message_count = messages_.size();
+        status_.summary = sum_buf;
         return FetchResult::NO_CHANGE;
     }
-    current_callsign = nearest_callsign;
 
-    messages_.clear();
-    setMessages(nearest_callsign);
+    // Lookup route outside mutex
+    std::string route_err;
+    std::vector<std::string> next_msgs =
+        fetchRouteMessages(best.callsign, cfg.route_api_url, route_err);
+    if (next_msgs.empty()) {
+        next_msgs.push_back(best.callsign);
+    }
+
+    SemaphoreGuard lock(mutex_);
+    current_callsign_ = best.callsign;
+    messages_ = next_msgs;
+    status_.last_fetch_millis = now_ms;
+    status_.last_success_millis = now_ms;
+    status_.healthy = true;
+    status_.last_error = route_err;
+    status_.active = true;
+    status_.message_count = messages_.size();
+    status_.summary = sum_buf;
     return FetchResult::UPDATE;
 }
 
-void FlightDataProvider::setMessages(String callsign)
-{
-    uint32_t start = millis();
-    HTTPClient http;
+std::vector<std::string> FlightDataProvider::fetchRouteMessages(const std::string& callsign,
+                                                                const std::string& route_api_url,
+                                                                std::string& route_error_out) {
+    std::vector<std::string> result;
+    if (route_api_url.empty()) {
+        result.push_back(callsign);
+        return result;
+    }
 
-    // Construct the http request
-    http.begin("https://api.adsbdb.com/v0/callsign/" + callsign);
+    uint32_t start = millis();
+    (void)start;
+    HTTPClient http;
+    http.setTimeout(3000);
+
+    std::string full_url = route_api_url + callsign;
+    http.begin(full_url.c_str());
     http.useHTTP10(true);
 
-    // Send the request as a GET
-    log_d("Sending route request");
+    log_d("Sending route request: %s", full_url.c_str());
     int http_code = http.GET();
+    log_d("Finished route request in %lu millis.", millis() - start);
 
-    log_d("Finished request in %lu millis.", millis() - start);
-    if (http_code > 0)
-    {
-        log_d("Response code: %d Data length: %d", http_code, http.getSize());
-
-        // The filter: it contains "true" for each value we want to keep
+    if (http_code > 0 && http_code < 400) {
         StaticJsonDocument<200> filter;
         filter["response"]["flightroute"]["callsign_iata"] = true;
         filter["response"]["flightroute"]["origin"]["iata_code"] = true;
         filter["response"]["flightroute"]["destination"]["iata_code"] = true;
 
-        // Parse response
         DynamicJsonDocument doc(2048);
-        DeserializationError err = deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+        DeserializationError err =
+            deserializeJson(doc, http.getStream(), DeserializationOption::Filter(filter));
+        http.end();
 
-        if (err)
-        {
-            http.end();
-            log_d("Error parsing response! %s", err.c_str());
-            return;
+        if (err) {
+            route_error_out = std::string("Route parse error: ") + err.c_str();
+            result.push_back(callsign);
+            return result;
         }
 
-        if (!doc["response"]["flightroute"])
-        {
+        JsonObjectConst route = doc["response"]["flightroute"].as<JsonObjectConst>();
+        if (route.isNull()) {
             log_d("No flight route for callsign %s", callsign.c_str());
-            messages_.push_back(callsign);
-            return;
+            result.push_back(callsign);
+            return result;
         }
 
-        String callsign_iata = doc["response"]["flightroute"]["callsign_iata"];
-        messages_.push_back(callsign_iata ? callsign_iata : callsign);
+        const char* callsign_iata = route["callsign_iata"] | "";
+        if (callsign_iata[0] != '\0') {
+            result.emplace_back(callsign_iata);
+        } else {
+            result.push_back(callsign);
+        }
 
-        String origin = doc["response"]["flightroute"]["origin"]["iata_code"];
-        String destination = doc["response"]["flightroute"]["destination"]["iata_code"];
-
-        log_d("Flight route for callsign %s is %s%s", callsign.c_str(), origin.c_str(), destination.c_str());
-
-        http.end();
-        messages_.push_back(origin + destination);
+        const char* origin = route["origin"]["iata_code"] | "";
+        const char* destination = route["destination"]["iata_code"] | "";
+        if (origin[0] != '\0' || destination[0] != '\0') {
+            result.push_back(std::string(origin) + std::string(destination));
+        }
+        return result;
     }
-    else
-    {
-        log_d("Error on HTTP request (%d): %s", http_code, http.errorToString(http_code).c_str());
-        http.end();
-        return;
-    }
-}
 
-const std::vector<String>& FlightDataProvider::getMessages() {
-    return messages_;
+    route_error_out = "Route lookup HTTP " + intToString(http_code);
+    http.end();
+    result.push_back(callsign);
+    return result;
 }
+#endif
